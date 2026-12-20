@@ -39,8 +39,8 @@ function start(){if(state.running)return;state.running=true;status("CONNECTING")
  state.ws.onerror=()=>status("CONNECTION ERROR");state.ws.onclose=()=>{state.running=false;status("DISCONNECTED");$("start").textContent="START SCANNER";};
  }catch(e){status("FAILED TO CONNECT");state.running=false}}
 async function processQueue(){if(state.busy)return;state.busy=true;while(state.queue.length){const mint=state.queue.shift();try{await fetchPair(mint)}catch{}await new Promise(r=>setTimeout(r,350))}state.busy=false}
-async function fetchPair(mint){const t=state.tokens.get(mint);if(!t)return;
- try{const r=await fetch("https://api.dexscreener.com/latest/dex/tokens/"+mint);if(!r.ok)throw Error("DexScreener "+r.status);const j=await r.json();const pairs=(j.pairs||[]).filter(p=>p.chainId==="solana").sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0));if(!pairs.length){t.loading=false;t.note="Pair not indexed yet";return}
+async function fetchPair(mint){const t=state.tokens.get(mint);if(!t||t.fetching)return;t.fetching=true;t.lastAttempt=Date.now();
+ try{const r=await fetch("https://api.dexscreener.com/latest/dex/tokens/"+mint);if(!r.ok)throw Error("DexScreener "+r.status);const j=await r.json();const pairs=(j.pairs||[]).filter(p=>p.chainId==="solana").sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0));if(!pairs.length){t.loading=false;t.note="Pair not indexed yet · retrying";return}
  const p=pairs[0];t.pair=p;t.loading=false;t.mc=p.marketCap??p.fdv??null;t.liq=p.liquidity?.usd??null;t.price=Number(p.priceUsd)||null;t.volume=p.volume?.m5??null;t.buys=p.txns?.m5?.buys??null;t.sells=p.txns?.m5?.sells??null;t.pairCreated=p.pairCreatedAt??null;t.url=p.url;
  const now=Date.now();const last=t.snapshots.at(-1);if(!last||now-last.t>=4000)t.snapshots.push({t:now,mc:t.mc,price:t.price,liq:t.liq});
  if(!t.firstMc&&t.mc>0)t.firstMc=t.mc;
@@ -48,13 +48,14 @@ async function fetchPair(mint){const t=state.tokens.get(mint);if(!t)return;
  t.ageMin=(now-(t.pairCreated||t.created))/60000;
  t.alert= t.ageMin<=30&&t.ageMin>=0&&t.mc>=5000&&t.liq>=3000&&t.ratio>=8&&t.move>=40;
  if(t.alert&&!t.alertCounted){t.alertCounted=true;state.alerts++;$("alerts").textContent=state.alerts}
- state.paired++;$("paired").textContent=state.paired;$("updated").textContent=new Date().toLocaleTimeString();
- }catch(e){t.loading=false;t.note="Market data unavailable / rate limited"}
+ if(!t.pairCounted){t.pairCounted=true;state.paired++;$("paired").textContent=state.paired;}$("updated").textContent=new Date().toLocaleTimeString();
+ }catch(e){t.loading=false;t.note="Market data unavailable / will retry"}
+ finally{t.fetching=false;}
  render()}
 function render(){const items=[...state.tokens.values()].filter(t=>Date.now()-t.created<30*60*1000).sort((a,b)=>(Number(b.alert)-Number(a.alert))-(Number(a.alert)-Number(b.alert))||(b.move??-999)-(a.move??-999));if(!items.length){$("list").innerHTML='<div class="empty">Περιμένω νέα Pump.fun launches…</div>';return}
  $("list").innerHTML=items.slice(0,100).map(t=>{const buys=t.buys??0,sells=t.sells??0;return `<article class="coin ${t.alert?"alert":""}"><div class="coinhead"><div><div class="name">${esc(t.name)} <span class="symbol">${esc(t.symbol)}</span></div><div class="symbol">Ηλικία παρακολούθησης: ${Math.max(0,Math.floor((Date.now()-t.created)/60000))} λεπτά · ${t.pairCreated? "Pair age: "+Math.max(0,Math.floor((Date.now()-t.pairCreated)/60000))+"m":"pair age pending"}</div></div><span class="tag ${t.alert?"hot":""}">${t.alert?"🚀 SNIPE ALERT":t.loading?"FETCHING DATA":esc(t.note||"WATCH")}</span></div><div class="grid"><div class="metric"><small>Market Cap</small><b>${fmt(t.mc)}</b></div><div class="metric"><small>Liquidity</small><b>${fmt(t.liq)}</b></div><div class="metric"><small>Liquidity / MC</small><b>${t.ratio==null?"—":t.ratio.toFixed(1)+"%"}</b></div><div class="metric"><small>Observed MC move</small><b class="${t.move>=40?"green":t.move<0?"red":""}">${pct(t.move)}</b></div><div class="metric"><small>5m Volume</small><b>${fmt(t.volume)}</b></div><div class="metric"><small>Buys / Sells</small><b>${t.buys==null?"—":buys+" / "+sells}</b></div><div class="metric"><small>Snapshots</small><b>${t.snapshots.length}</b></div><div class="metric"><small>Alert rule</small><b>${t.alert?"PASSED":"Pending / not passed"}</b></div></div><div class="address">${esc(t.mint)}</div><div class="actions"><a href="https://solscan.io/token/${encodeURIComponent(t.mint)}" target="_blank" rel="noopener">Solscan ↗</a>${t.url?`<a href="${t.url}" target="_blank" rel="noopener">DexScreener ↗</a>`:""}<a href="#" data-refresh="${t.mint}">Refresh ↻</a></div></article>`}).join("");
  document.querySelectorAll("[data-refresh]").forEach(a=>a.onclick=e=>{e.preventDefault();fetchPair(a.dataset.refresh)})}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 $("start").onclick=start;$("clear").onclick=()=>{state.tokens.clear();state.queue=[];state.seen=state.paired=state.alerts=0;$("seen").textContent=$("paired").textContent=$("alerts").textContent="0";render()};
-setInterval(()=>{if(!state.running)return;const now=Date.now();for(const t of state.tokens.values())if(now-t.created<30*60*1000&&t.pair)fetchPair(t.mint);},12000);
+setInterval(()=>{if(!state.running)return;const now=Date.now();for(const t of state.tokens.values()){if(now-t.created>=30*60*1000)continue;const retryEvery=t.pair?30000:20000;if(!t.fetching&&(!t.lastAttempt||now-t.lastAttempt>=retryEvery)&&!state.queue.includes(t.mint))state.queue.push(t.mint);}processQueue();},5000);
 </script></body></html>
