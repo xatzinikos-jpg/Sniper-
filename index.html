@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MEMESCORE SNIPE RADAR</title>
+<style>
+:root{color-scheme:dark;--bg:#080d12;--panel:#101922;--line:#22313e;--muted:#91a4b5;--green:#32e58d;--red:#ff6677;--amber:#ffc45b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 20% 0,#10251f 0,transparent 35%),var(--bg);color:#eaf2f8;font:15px system-ui,Arial}
+header{padding:22px max(16px,calc((100vw - 1100px)/2));border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:21px;letter-spacing:1.5px;margin:0}h1 span{color:var(--green)}.sub{color:var(--muted);font-size:12px;margin-top:5px}
+main{max-width:1100px;margin:auto;padding:18px 14px 60px}.toolbar,.stats,.card,.notice{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.toolbar{padding:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.btn{border:0;border-radius:9px;padding:11px 16px;font-weight:750;background:var(--green);color:#06130d;cursor:pointer}.btn.secondary{background:#263746;color:#eaf2f8}.pill{font-size:12px;color:var(--muted);padding:7px 10px;background:#0a1219;border-radius:20px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;margin:14px 0;overflow:hidden}.stat{padding:14px;background:var(--panel)}.stat small{display:block;color:var(--muted);font-size:11px}.stat b{font-size:21px}.green{color:var(--green)}.red{color:var(--red)}.amber{color:var(--amber)}
+.notice{padding:12px 14px;color:var(--muted);font-size:12px;line-height:1.5;margin:12px 0}
+h2{font-size:15px;margin:20px 0 10px}.list{display:grid;gap:10px}.coin{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px}.coin.alert{border-color:#268b5a;box-shadow:0 0 0 1px #268b5a33}.coinhead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.name{font-weight:800;font-size:16px}.symbol{color:var(--muted);font-size:12px}.tag{font-size:10px;font-weight:800;border-radius:20px;padding:6px 9px;background:#243440;color:#b9c9d5}.tag.hot{background:#123d2b;color:var(--green)}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:13px}.metric small{display:block;color:var(--muted);font-size:10px;text-transform:uppercase}.metric b{font-size:15px}.address{font:11px ui-monospace,monospace;color:#9eb0bf;overflow-wrap:anywhere;margin-top:10px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions a{color:var(--green);font-size:12px;text-decoration:none}.empty{text-align:center;padding:35px;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+@media(max-width:650px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:repeat(2,1fr)}header{padding:18px 14px}}
+</style></head>
+<body>
+<header><div><h1>MEMESCORE <span>SNIPE RADAR</span></h1><div class="sub">SOLANA · PUMP.FUN · EARLY MOMENTUM MONITOR</div></div><div class="pill" id="status">● DISCONNECTED</div></header>
+<main>
+<div class="toolbar"><button class="btn" id="start">START SCANNER</button><button class="btn secondary" id="clear">CLEAR LIST</button><span class="pill">Launch age: 0–30 min</span><span class="pill">Alert: +40% observed move</span><span class="pill">Liquidity ≥ $3,000 · MC ≥ $5,000</span></div>
+<div class="stats">
+<div class="stat"><small>NEW TOKENS SEEN</small><b id="seen">0</b></div><div class="stat"><small>PAIR DATA FOUND</small><b id="paired">0</b></div><div class="stat"><small>SNIPE ALERTS</small><b class="green" id="alerts">0</b></div><div class="stat"><small>LAST UPDATE</small><b id="updated">—</b></div>
+</div>
+<div class="notice"><b>Πώς λειτουργεί:</b> ακούει νέα Pump.fun token events, βρίσκει το αντίστοιχο Solana pair στο DexScreener και κρατά τοπικά snapshots όσο η σελίδα είναι ανοιχτή. Το +40% είναι πραγματική μεταβολή από το πρώτο snapshot που κατέγραψε αυτός ο browser — όχι απαραίτητα από την τιμή δημιουργίας. Για αυτό το εργαλείο δεν ισχυρίζεται ότι ξέρει την κίνηση πριν αρχίσει να παρακολουθεί.</div>
+<h2>LIVE DETECTIONS · ταξινόμηση βάσει SNIPE SCORE</h2><div class="list" id="list"><div class="empty">Πάτησε START SCANNER για να αρχίσει η παρακολούθηση νέων launches.</div></div>
+<div class="notice">Προσοχή: δωρεάν δημόσια endpoints μπορεί να καθυστερούν ή να περιορίζουν αιτήματα. Το DexScreener μπορεί να μην έχει ακόμη indexed pair για κάθε νέο token. Δεν γίνεται αγορά ή σύνδεση wallet. Bot/hype detection δεν είναι διαθέσιμο μόνο από τα aggregate στοιχεία τιμής και όγκου.</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const state={ws:null,running:false,tokens:new Map(),seen:0,paired:0,alerts:0,queue:[],busy:false};
+const fmt=n=>n==null||!Number.isFinite(n)?"—":n>=1e6?"$"+(n/1e6).toFixed(2)+"M":n>=1e3?"$"+(n/1e3).toFixed(1)+"K":"$"+n.toFixed(2);
+const pct=n=>n==null?"—":(n>=0?"+":"")+n.toFixed(1)+"%";
+function status(s){$("status").textContent="● "+s}
+function start(){if(state.running)return;state.running=true;status("CONNECTING");$("start").textContent="SCANNING…";
+ try{state.ws=new WebSocket("wss://pumpportal.fun/api/data");
+ state.ws.onopen=()=>{status("LIVE · PUMPPORTAL");state.ws.send(JSON.stringify({method:"subscribeNewToken"}));};
+ state.ws.onmessage=e=>{try{const d=JSON.parse(e.data);const mint=d.mint||d.tokenMint;if(!mint||state.tokens.has(mint))return;state.seen++;state.tokens.set(mint,{mint,name:d.name||"New Pump token",symbol:d.symbol||"—",created:Date.now(),initialBuy:d.initialBuy??null,snapshots:[],pair:null,loading:true});$("seen").textContent=state.seen;state.queue.push(mint);processQueue();render();}catch{}};
+ state.ws.onerror=()=>status("CONNECTION ERROR");state.ws.onclose=()=>{state.running=false;status("DISCONNECTED");$("start").textContent="START SCANNER";};
+ }catch(e){status("FAILED TO CONNECT");state.running=false}}
+async function processQueue(){if(state.busy)return;state.busy=true;while(state.queue.length){const mint=state.queue.shift();try{await fetchPair(mint)}catch{}await new Promise(r=>setTimeout(r,350))}state.busy=false}
+async function fetchPair(mint){const t=state.tokens.get(mint);if(!t)return;
+ try{const r=await fetch("https://api.dexscreener.com/latest/dex/tokens/"+mint);if(!r.ok)throw Error("DexScreener "+r.status);const j=await r.json();const pairs=(j.pairs||[]).filter(p=>p.chainId==="solana").sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0));if(!pairs.length){t.loading=false;t.note="Pair not indexed yet";return}
+ const p=pairs[0];t.pair=p;t.loading=false;t.mc=p.marketCap??p.fdv??null;t.liq=p.liquidity?.usd??null;t.price=Number(p.priceUsd)||null;t.volume=p.volume?.m5??null;t.buys=p.txns?.m5?.buys??null;t.sells=p.txns?.m5?.sells??null;t.pairCreated=p.pairCreatedAt??null;t.url=p.url;
+ const now=Date.now();const last=t.snapshots.at(-1);if(!last||now-last.t>=4000)t.snapshots.push({t:now,mc:t.mc,price:t.price,liq:t.liq});
+ if(!t.firstMc&&t.mc>0)t.firstMc=t.mc;
+ const first=t.snapshots[0],lastSnap=t.snapshots.at(-1);t.move=first?.mc>0&&lastSnap?.mc>0?(lastSnap.mc/first.mc-1)*100:null;t.ratio=t.mc>0&&t.liq!=null?t.liq/t.mc*100:null;
+ t.ageMin=(now-(t.pairCreated||t.created))/60000;
+ t.alert= t.ageMin<=30&&t.ageMin>=0&&t.mc>=5000&&t.liq>=3000&&t.ratio>=8&&t.move>=40;
+ if(t.alert&&!t.alertCounted){t.alertCounted=true;state.alerts++;$("alerts").textContent=state.alerts}
+ state.paired++;$("paired").textContent=state.paired;$("updated").textContent=new Date().toLocaleTimeString();
+ }catch(e){t.loading=false;t.note="Market data unavailable / rate limited"}
+ render()}
+function render(){const items=[...state.tokens.values()].filter(t=>Date.now()-t.created<30*60*1000).sort((a,b)=>(Number(b.alert)-Number(a.alert))-(Number(a.alert)-Number(b.alert))||(b.move??-999)-(a.move??-999));if(!items.length){$("list").innerHTML='<div class="empty">Περιμένω νέα Pump.fun launches…</div>';return}
+ $("list").innerHTML=items.slice(0,100).map(t=>{const buys=t.buys??0,sells=t.sells??0;return `<article class="coin ${t.alert?"alert":""}"><div class="coinhead"><div><div class="name">${esc(t.name)} <span class="symbol">${esc(t.symbol)}</span></div><div class="symbol">Ηλικία παρακολούθησης: ${Math.max(0,Math.floor((Date.now()-t.created)/60000))} λεπτά · ${t.pairCreated? "Pair age: "+Math.max(0,Math.floor((Date.now()-t.pairCreated)/60000))+"m":"pair age pending"}</div></div><span class="tag ${t.alert?"hot":""}">${t.alert?"🚀 SNIPE ALERT":t.loading?"FETCHING DATA":esc(t.note||"WATCH")}</span></div><div class="grid"><div class="metric"><small>Market Cap</small><b>${fmt(t.mc)}</b></div><div class="metric"><small>Liquidity</small><b>${fmt(t.liq)}</b></div><div class="metric"><small>Liquidity / MC</small><b>${t.ratio==null?"—":t.ratio.toFixed(1)+"%"}</b></div><div class="metric"><small>Observed MC move</small><b class="${t.move>=40?"green":t.move<0?"red":""}">${pct(t.move)}</b></div><div class="metric"><small>5m Volume</small><b>${fmt(t.volume)}</b></div><div class="metric"><small>Buys / Sells</small><b>${t.buys==null?"—":buys+" / "+sells}</b></div><div class="metric"><small>Snapshots</small><b>${t.snapshots.length}</b></div><div class="metric"><small>Alert rule</small><b>${t.alert?"PASSED":"Pending / not passed"}</b></div></div><div class="address">${esc(t.mint)}</div><div class="actions"><a href="https://solscan.io/token/${encodeURIComponent(t.mint)}" target="_blank" rel="noopener">Solscan ↗</a>${t.url?`<a href="${t.url}" target="_blank" rel="noopener">DexScreener ↗</a>`:""}<a href="#" data-refresh="${t.mint}">Refresh ↻</a></div></article>`}).join("");
+ document.querySelectorAll("[data-refresh]").forEach(a=>a.onclick=e=>{e.preventDefault();fetchPair(a.dataset.refresh)})}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+$("start").onclick=start;$("clear").onclick=()=>{state.tokens.clear();state.queue=[];state.seen=state.paired=state.alerts=0;$("seen").textContent=$("paired").textContent=$("alerts").textContent="0";render()};
+setInterval(()=>{if(!state.running)return;const now=Date.now();for(const t of state.tokens.values())if(now-t.created<30*60*1000&&t.pair)fetchPair(t.mint);},12000);
+</script></body></html>
